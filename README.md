@@ -1,26 +1,42 @@
 # Quietbox
 
-A Reddit reader dressed as an email inbox. At a glance it looks like you're working through mail.
+An email-style inbox that reads Reddit. Subreddits are folders, posts are messages, and comments are the reply thread, so it looks like work at a glance.
 
-- **Folders are subreddits.** Starts with r/popular, r/AskReddit, r/technology, r/todayilearned, r/worldnews and r/science. Add any subreddit with **Add folder**; your list is kept in the browser.
-- **Messages are posts.** The author is the sender, the title is the subject, and the body or link domain is the preview. Score, comment count and time sit on the right. Unread posts are bold.
-- **The reply thread is the comments.** Opening a post shows its body, any link or image as an attachment card, and the threaded comments underneath.
-- **Tabs** switch between Hot, New, Top today and Rising. **Search** searches all of Reddit. The page arrows move to older and newer posts.
-- **Star** a post to keep it in the Starred folder.
-- Posts marked NSFW are hidden unless you turn them on at the bottom of the folder list.
-- Keyboard: `j`/`k` move, `o` opens, `u` goes back, `s` stars, `/` searches, `r` refreshes.
+Inspired by the idea behind MSOutlookit. No code from it is used.
+
+Live: https://jaylindblad.github.io/Gmailit/
 
 ## How it reads Reddit
 
-Quietbox is one static file, `index.html`, with no build step and no server. It reads Reddit's public, read-only JSON (`/r/<sub>/<sort>.json`, `/search.json` and a post's `.json` for comments) straight from your browser. There's no Reddit sign-in, no API key and nothing secret in the code.
+Reddit refuses requests made straight from another website, so Quietbox reads through a Reddit tab where you're signed in. A small bookmark (the "Quietbox relay") runs in that tab, opens Quietbox in a new tab, and fetches the pages Quietbox asks for using your own Reddit session.
 
-Reddit stopped handing out self-service API keys in November 2025 (new apps now need Reddit's manual approval), so Quietbox doesn't use the OAuth API. The public JSON is limited and unofficial: Reddit allows only a modest number of requests a minute without signing in, and may refuse requests from some networks (VPNs, data centers) or when a browser extension blocks them. The page says so when that happens.
+### Set it up once
 
-## Running it
+1. Open https://jaylindblad.github.io/Gmailit/ on a desktop browser.
+2. Drag the **Quietbox relay** button from the welcome message to your bookmarks bar.
+3. Open https://old.reddit.com and sign in.
+4. Click the **Quietbox relay** bookmark. Quietbox opens in a new tab and loads posts. If your browser blocks the new tab, allow pop-ups for reddit.com and click the bookmark again.
+5. Keep the Reddit tab open while you read. A blue bar at the top of it shows the relay is running.
 
-- **GitHub Pages:** in the repo's Settings → Pages, set the source to **Deploy from a branch**, branch `main`, folder `/ (root)`. The site appears at `https://<your-user>.github.io/Gmailit/`. On a free GitHub plan, Pages needs the repository to be public.
-- **On your own computer:** download `index.html` and open it in a browser.
+## What the relay will and won't do
 
-The same file also runs as a claude.ai artifact. There, artifacts can't fetch other sites, so it loads Reddit through the Claude desktop app's built-in browser (the `mcp` capability with `host:claude_browser`), which an organization's settings can turn off.
+- It only answers messages from `https://jaylindblad.github.io`, and only from the tab it opened.
+- It only fetches, with GET, these read-only Reddit paths: subreddit listings (hot, new, top, rising), search, and a post's comment thread. Anything else, such as your account, inbox, settings or any write, is refused.
+- It never posts, votes, comments or changes anything on Reddit.
+- Everything from Reddit is shown as plain text. Links become https links only; no Reddit HTML is rendered.
 
-Inspired by the idea behind MSOutlookit. No code from it is used.
+## Limits
+
+- Bookmarks with scripts need a desktop browser, so the relay doesn't work on phones.
+- If Reddit blocks your connection even while you're signed in, the relay can't help.
+- Images and video aren't shown inline; each post has a link to open it on Reddit.
+- Folders, read state and starred posts are kept in your browser only.
+
+## Keyboard
+
+`j`/`k` next/previous, `o` or Enter open, `u` or Esc back to list, `s` star, `/` search, `r` refresh.
+
+## Files
+
+- `index.html`: the whole app, one file, no build step.
+- `.nojekyll`: tells GitHub Pages to serve files as they are.

@@ -131,6 +131,8 @@ svg{flex:none}
 .btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border-radius:18px;border:1px solid var(--line);font-weight:500;color:var(--fg);text-decoration:none;background:var(--surface)}
 .btn:hover{background:var(--surface-2)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.steps{white-space:normal;padding-left:20px;display:flex;flex-direction:column;gap:12px}
+.steps .btn{margin-left:4px;vertical-align:middle}
 .convo{margin-top:22px;border-top:1px solid var(--line)}
 .convo h2{font-size:13px;font-weight:600;color:var(--muted);margin:16px 0 4px;text-transform:uppercase;letter-spacing:.06em}
 .cm{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;padding:10px 0}
@@ -384,17 +386,81 @@ async function fetchPage(url, retried){
   }
   return res;
 }
-async function fetchDirect(url){
-  var res;
-  try { res = await fetch(url, {credentials:"omit"}); }
-  catch(e){ var ne = new Error("network"); ne.code = "network"; throw ne; }
-  if (!res.ok){
-    var re = new Error("Reddit error " + res.status); re.code = "reddit"; re.status = res.status;
-    try { var j = await res.json(); if (j && j.reason) re.reason = j.reason; } catch(e){}
-    throw re;
+/* ---------- Reddit tab relay (used when the page runs on its own, e.g. GitHub Pages) ----------
+   Reddit refuses requests from other sites, so Quietbox reads it through a reddit.com tab where
+   you're signed in. The bookmark below runs quietboxRelay() in that tab: it opens Quietbox, and
+   answers Quietbox's requests by fetching the same Reddit JSON you'd see there yourself.
+   Locked down on both ends: only this app's address, only GET, only listing, search and
+   comment-thread pages. Nothing Reddit returns is ever treated as HTML here; it's shown as text. */
+function quietboxRelay(){
+  var APP = "https://jaylindblad.github.io", URL = APP + "/Gmailit/#relay";
+  var OK = /^\/(?:r\/[A-Za-z0-9_]{2,21}\/(?:hot|new|top|rising)\.json|search\.json|r\/[A-Za-z0-9_]{2,21}\/comments\/[A-Za-z0-9]{1,12}(?:\/[A-Za-z0-9_%-]{0,300})?\/?\.json)(?:\?[A-Za-z0-9_=&%.+-]{0,600})?$/;
+  if (!/(^|\.)reddit\.com$/.test(location.hostname)) { alert("Open old.reddit.com, sign in, then click this bookmark there."); return; }
+  if (window.__quietboxRelay && !window.__quietboxRelay.closed) { window.__quietboxRelay.focus(); return; }
+  var w = window.open(URL, "quietbox");
+  if (!w) { alert("Your browser blocked the new tab. Allow pop-ups for reddit.com, then click the bookmark again."); return; }
+  window.__quietboxRelay = w;
+  var bar = document.createElement("div");
+  bar.textContent = "Quietbox is reading through this tab. Keep it open while you read.";
+  bar.style.cssText = "position:fixed;z-index:2147483647;left:12px;bottom:12px;background:#2f5bd3;color:#fff;font:600 13px/1.3 system-ui,sans-serif;padding:10px 14px;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.3)";
+  document.body.appendChild(bar);
+  var ping = setInterval(function(){
+    if (w.closed) { clearInterval(ping); bar.remove(); window.__quietboxRelay = null; return; }
+    try { w.postMessage({type:"qb-ready"}, APP); } catch (e) {}
+  }, 1000);
+  window.addEventListener("message", function(e){
+    if (e.origin !== APP || e.source !== w) return;
+    var d = e.data;
+    if (!d || d.type !== "qb-req" || typeof d.path !== "string") return;
+    function reply(m){ m.type = "qb-res"; m.id = d.id; try { w.postMessage(m, APP); } catch (x) {} }
+    if (!OK.test(d.path) || d.path.indexOf("..") >= 0) { reply({ok:false, status:400}); return; }
+    fetch(d.path, {method:"GET", credentials:"include", headers:{"Accept":"application/json"}})
+      .then(function(r){ return r.text().then(function(t){ reply({ok:r.ok, status:r.status, body:t}); }); })
+      .catch(function(){ reply({ok:false, status:0}); });
+  });
+}
+var RELAY_HREF = "javascript:" + encodeURIComponent("(" + quietboxRelay.toString() + ")();void 0");
+var RELAY_PATH = /^\/(?:r\/[A-Za-z0-9_]{2,21}\/(?:hot|new|top|rising)\.json|search\.json|r\/[A-Za-z0-9_]{2,21}\/comments\/[A-Za-z0-9]{1,12}(?:\/[A-Za-z0-9_%-]{0,300})?\/?\.json)(?:\?[A-Za-z0-9_=&%.+-]{0,600})?$/;
+var relay = {win:null, origin:null, seq:0, pending:{}, waiters:[]};
+function relayReady(){ return !!(relay.win && relay.origin && !relay.win.closed); }
+window.addEventListener("message", function(e){
+  if (!/^https:\/\/(?:www|old|new|np)\.reddit\.com$/.test(e.origin)) return;
+  if (!window.opener || e.source !== window.opener) return;
+  var d = e.data;
+  if (!d || typeof d !== "object") return;
+  if (d.type === "qb-ready"){
+    var first = !relay.origin;
+    relay.win = window.opener; relay.origin = e.origin;
+    relay.waiters.splice(0).forEach(function(f){ f(); });
+    if (first && direct && S.source !== "live" && S.mode !== "busy") { S.banner = null; if (S.open && S.open.__welcome) S.open = null; loadList(); }
+  } else if (d.type === "qb-res" && e.origin === relay.origin && relay.pending[d.id]){
+    var p = relay.pending[d.id]; delete relay.pending[d.id]; p(d);
   }
-  var text = await res.text(), obj = tryParse(text);
-  if (!obj){ var je = new Error("not json"); je.code = "notjson"; je.detail = text.replace(/\s+/g," ").slice(0,160); throw je; }
+});
+function waitForRelay(ms){
+  if (relayReady()) return Promise.resolve(true);
+  if (!window.opener) return Promise.resolve(false);
+  return new Promise(function(res){
+    var t = setTimeout(function(){ res(relayReady()); }, ms);
+    relay.waiters.push(function(){ clearTimeout(t); res(true); });
+  });
+}
+function netErr(m, code){ var e = new Error(m); e.code = code || "network"; return e; }
+async function fetchDirect(url){
+  var path = url.slice(BASE.length);
+  if (!RELAY_PATH.test(path)) throw netErr("bad path", "bad_path");
+  if (!(await waitForRelay(4000))) throw netErr("no relay", "norelay");
+  var id = ++relay.seq;
+  var msg = await new Promise(function(resolve, reject){
+    var t = setTimeout(function(){ delete relay.pending[id]; reject(netErr("relay timeout")); }, 25000);
+    relay.pending[id] = function(m){ clearTimeout(t); resolve(m); };
+    try { relay.win.postMessage({type:"qb-req", id:id, path:path}, relay.origin); }
+    catch(e){ clearTimeout(t); delete relay.pending[id]; reject(netErr("relay closed", "norelay")); }
+  });
+  if (!msg.status) throw netErr("relay fetch failed");
+  if (!msg.ok){ var re = new Error("Reddit error " + msg.status); re.code = "reddit"; re.status = msg.status; throw re; }
+  var obj = tryParse(typeof msg.body === "string" ? msg.body : "");
+  if (!obj){ var je = new Error("not json"); je.code = "notjson"; je.detail = String(msg.body||"").replace(/\s+/g," ").slice(0,160); throw je; }
   return {payload: obj};
 }
 function getJson(url){
@@ -543,12 +609,16 @@ function handleError(e, key){
   else if (code === "cancelled") msg = "The request was declined in the Claude app, so nothing loaded.";
   else if (code === "blocked_by_policy") { msg = "Your organization's settings block the Claude app's browser for this page."; retry = false; }
   else if (code === "server_unavailable" || code === "upstream_error") msg = "The Claude app's browser didn't answer in time.";
-  else if (code === "reddit") msg = (e.status === 404 ? "That subreddit doesn't exist or was banned." : e.status === 403 ? "That subreddit is private or quarantined." : e.status === 429 ? "Reddit is rate-limiting requests. Wait a minute and refresh." : "Reddit returned an error: " + e.message);
+  else if (code === "reddit") msg = (e.status === 404 ? "That subreddit doesn't exist or was banned." : e.status === 403 ? (direct ? "Reddit refused that page. The subreddit may be private or quarantined, or Reddit is blocking this connection; check that it opens in your Reddit tab." : "That subreddit is private or quarantined.") : e.status === 429 ? "Reddit is rate-limiting requests. Wait a minute and refresh." : "Reddit returned an error: " + e.message);
   else if (code === "notjson") msg = "Reddit sent back a web page instead of posts. It may want you to sign in or confirm your age in the Claude app's browser, or it may be rate-limiting. Check the browser pane, then refresh.";
   else if (code === "tool_error") msg = "The Claude app's browser couldn't open that page" + (e.message ? ": " + String(e.message).slice(0,160) : ".");
-  else if (code === "network") msg = "Your browser couldn't reach Reddit. Reddit may be refusing requests from this network, or a privacy or ad-blocking extension may be stopping them. Check that reddit.com opens in this browser, then try again.";
+  else if (code === "norelay") { msg = "Quietbox reads Reddit through a Reddit tab where you're signed in. Set up the relay bookmark once, then click it on old.reddit.com."; S.banner = {kind:"info", text:msg, setup:true}; return finishErr(key); }
+  else if (code === "network") msg = "The Reddit tab didn't answer. Check it's still open and that Reddit loads there, then try again.";
   else msg = "Something went wrong loading Reddit" + (e && e.message ? ": " + String(e.message).slice(0,160) : ".");
   S.banner = {kind:"err", text:msg, retry:retry};
+  finishErr(key);
+}
+function finishErr(key){
   var c = store.get("cache:" + key, null);
   if (c && c.posts && c.posts.length && !S.posts.length){ S.posts = c.posts; S.source = "saved"; S.savedAt = c.at; }
 }
@@ -647,6 +717,7 @@ function renderBanner(){
   var b = null;
   if (S.banner){
     b = h("div",{class:"banner"+(S.banner.kind==="err"?" err":"")}, h("div",{class:"grow", text:S.banner.text}));
+    if (S.banner.setup) b.append(h("button",{onclick:openWelcome, text:"Set up"}));
     if (S.banner.retry && (mcp || direct)) b.append(h("button",{onclick:connect, text: (S.mode==="ready" && !direct) ? "Connect" : "Try again"}));
   } else if (S.mode === "nohost" && S.source === "saved"){
     b = h("div",{class:"banner"}, h("div",{class:"grow", text:"This is the last copy loaded on this device. New posts and comments load when you open this page in the Claude desktop app."}));
@@ -659,7 +730,7 @@ function welcomeRow(){
   var r = h("div",{class:"row unread sel", tabindex:"0", role:"button", onclick:openWelcome, onkeydown:function(ev){ if (ev.key==="Enter") openWelcome(); }},
     h("span",{class:"star"}, icon("star",18)),
     h("div",{class:"from", text:"Quietbox"}),
-    h("div",{class:"subj"}, h("span",{class:"t", text: S.mode === "ready" ? "Connect to read Reddit here" : S.mode === "nohost" ? "Open me in the Claude desktop app" : "Getting ready"}),
+    h("div",{class:"subj"}, h("span",{class:"t", text: direct ? "Set up reading Reddit here" : S.mode === "ready" ? "Connect to read Reddit here" : S.mode === "nohost" ? "Open me in the Claude desktop app" : "Getting ready"}),
       h("span",{class:"snip", text:" — Subreddits are your folders, posts arrive as messages, and comments read like the reply thread."})),
     h("div",{class:"meta"}, h("time",{text:"now"})));
   return r;
@@ -782,21 +853,28 @@ function welcomeView(){
   r.append(h("div",{class:"rhead"}, h("h1",{text:"Read Reddit from your inbox"})));
   var main = h("div",{});
   main.append(h("div",{class:"sender"}, h("b",{text:"Quietbox"}), h("span",{class:"to",text:"to you"})));
-  var lines = direct ? [
-    "Each folder on the left is a subreddit. Posts arrive as messages, the author is the sender, and the comments read like the reply thread under an email.",
-    "Quietbox reads Reddit's public pages straight from your browser, with no sign-in. If posts don't appear, check that reddit.com opens in this browser and that no extension is blocking it, then choose Connect.",
-    "Shortcuts: j and k move, o opens, u goes back, s stars, / searches, r refreshes."
-  ] : [
-    "Each folder on the left is a subreddit. Posts arrive as messages, the author is the sender, and the comments read like the reply thread under an email.",
-    "Quietbox loads Reddit through the browser built into the Claude desktop app, because a published page can't reach Reddit on its own. The first time, Claude asks you to allow it. After that it loads by itself whenever you open this page in the desktop app.",
-    "In a web browser or on your phone you'll see the last copy this device loaded, with no new posts or comments.",
-    "Shortcuts: j and k move, o opens, u goes back, s stars, / searches, r refreshes."
-  ];
-  main.append(h("div",{class:"text"}, lines.join("\n\n")));
-  var acts = h("div",{class:"actions"});
-  if (S.mode === "ready") acts.append(h("button",{class:"btn primary", onclick:function(){ S.open = null; connect(); }}, icon("refresh",16), "Connect and load posts"));
-  else if (S.mode === "nohost") acts.append(h("span",{class:"more", text:"Live loading isn't available in this view."}));
-  main.append(acts);
+  if (direct){
+    main.append(h("div",{class:"text"}, "Each folder on the left is a subreddit. Posts arrive as messages, the author is the sender, and the comments read like the reply thread under an email.\n\nReddit blocks other sites from reading it, so Quietbox reads through a Reddit tab where you're signed in. Set it up once on a computer:"));
+    var bm = h("a",{class:"btn primary", href:RELAY_HREF, title:"Drag me to your bookmarks bar", onclick:function(ev){ ev.preventDefault(); }}, icon("link",16), "Quietbox relay");
+    main.append(h("ol",{class:"text steps"},
+      h("li",{}, "Drag this button to your bookmarks bar: ", bm),
+      h("li",{}, "Open old.reddit.com and sign in."),
+      h("li",{}, "Click the Quietbox relay bookmark. Quietbox opens in a new tab and loads your folders. Keep the Reddit tab open while you read.")));
+    main.append(h("div",{class:"text", style:"color:var(--muted)"}, relayReady() ? "Connected to your Reddit tab." : "If your browser blocks the new tab, allow pop-ups for reddit.com and click the bookmark again. Next time, just click the bookmark on Reddit."));
+    if (relayReady()) main.append(h("div",{class:"actions"}, h("button",{class:"btn", onclick:function(){ S.open = null; connect(); }}, icon("refresh",16), "Load posts")));
+  } else {
+    var lines = [
+      "Each folder on the left is a subreddit. Posts arrive as messages, the author is the sender, and the comments read like the reply thread under an email.",
+      "Quietbox loads Reddit through the browser built into the Claude desktop app, because a published page can't reach Reddit on its own. The first time, Claude asks you to allow it. After that it loads by itself whenever you open this page in the desktop app.",
+      "In a web browser or on your phone you'll see the last copy this device loaded, with no new posts or comments.",
+      "Shortcuts: j and k move, o opens, u goes back, s stars, / searches, r refreshes."
+    ];
+    main.append(h("div",{class:"text"}, lines.join("\n\n")));
+    var acts = h("div",{class:"actions"});
+    if (S.mode === "ready") acts.append(h("button",{class:"btn primary", onclick:function(){ S.open = null; connect(); }}, icon("refresh",16), "Connect and load posts"));
+    else if (S.mode === "nohost") acts.append(h("span",{class:"more", text:"Live loading isn't available in this view."}));
+    main.append(acts);
+  }
   r.append(h("div",{class:"msg"}, avatar("Q"), main));
   return r;
 }
