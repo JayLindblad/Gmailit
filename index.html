@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Quietbox</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: classic three-zone mail client. Top bar, folder rail, message list that swaps to a reading view. */
+:root{
+  --bg:#f3f5f9; --surface:#ffffff; --surface-2:#e9edf4; --read-bg:#f6f8fb;
+  --fg:#1c2230; --muted:#5b6476; --faint:#8a93a5; --line:#dfe4ec;
+  --accent:#2f5bd3; --accent-soft:#dde6fb; --accent-fg:#ffffff;
+  --ok:#1d855a; --warn:#a8620b; --danger:#bd3434; --star:#d79b12;
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --radius:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12151b; --surface:#1a1e26; --surface-2:#252b36; --read-bg:#161a21;
+  --fg:#e5e9f0; --muted:#a1aabb; --faint:#747e91; --line:#2b313c;
+  --accent:#8ba6ff; --accent-soft:#25304f; --accent-fg:#0f1420;
+  --ok:#4cc28b; --warn:#e3a54a; --danger:#ef7a7a; --star:#f0bf47; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#12151b; --surface:#1a1e26; --surface-2:#252b36; --read-bg:#161a21;
+  --fg:#e5e9f0; --muted:#a1aabb; --faint:#747e91; --line:#2b313c;
+  --accent:#8ba6ff; --accent-soft:#25304f; --accent-fg:#0f1420;
+  --ok:#4cc28b; --warn:#e3a54a; --danger:#ef7a7a; --star:#f0bf47; color-scheme:dark;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;line-height:1.45}
+*{box-sizing:border-box}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+svg{flex:none}
+.app{height:100%;display:grid;grid-template-rows:auto 1fr;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 12px}
+/* top bar */
+.top{display:flex;align-items:center;gap:12px;padding-block:10px}
+.iconbtn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
+.iconbtn:hover{background:var(--surface-2);color:var(--fg)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:19px;letter-spacing:-.01em;min-width:180px}
+.brand svg{color:var(--accent)}
+.search{flex:1;max-width:720px;display:flex;align-items:center;gap:6px;background:var(--surface-2);border-radius:24px;padding:0 6px 0 14px;height:46px;min-width:0}
+.search:focus-within{background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.search input{flex:1;min-width:0;border:0;background:none;outline:none;height:100%}
+.livechip{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--muted);padding:6px 10px;border-radius:14px;background:var(--surface);border:1px solid var(--line);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.livechip.live .dot{background:var(--ok)}
+.livechip.busy .dot{background:var(--warn);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.livechip.busy .dot{animation:none}}
+/* body grid */
+.body{display:grid;grid-template-columns:240px minmax(0,1fr);gap:12px;min-height:0}
+.rail{display:flex;flex-direction:column;gap:4px;min-height:0;overflow:auto;padding-bottom:12px}
+.newbtn{display:flex;align-items:center;gap:12px;background:var(--accent-soft);color:var(--fg);font-weight:600;height:52px;padding:0 20px 0 16px;border-radius:16px;margin-bottom:10px;width:max-content}
+.newbtn:hover{box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.addform{display:flex;gap:6px;margin:0 0 8px}
+.addform input{flex:1;min-width:0;height:34px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:0 10px}
+.addform button{padding:0 10px;border-radius:8px;background:var(--accent);color:var(--accent-fg);font-weight:600}
+.addmsg{font-size:12px;color:var(--danger);margin:-4px 0 6px}
+.folder{display:flex;align-items:center;gap:14px;height:34px;padding:0 10px 0 18px;border-radius:0 17px 17px 0;color:var(--fg);text-align:left;width:100%;position:relative}
+.folder:hover{background:var(--surface-2)}
+.folder.on{background:var(--accent-soft);font-weight:700}
+.folder .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder .count{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.folder .x{display:none;width:22px;height:22px;border-radius:50%;color:var(--muted);place-items:center}
+.folder:hover .x{display:grid}
+.folder .x:hover{background:var(--line)}
+.railhead{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:14px 18px 4px}
+.railfoot{margin-top:auto;padding:14px 18px 0;display:flex;flex-direction:column;gap:8px;color:var(--muted);font-size:12px}
+.railfoot label{display:flex;align-items:center;gap:8px;cursor:pointer}
+/* main panel */
+.panel{background:var(--surface);border-radius:16px;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
+.toolbar{display:flex;align-items:center;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line);min-height:50px;flex-wrap:wrap}
+.toolbar .spacer{flex:1}
+.range{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;padding:0 6px;white-space:nowrap}
+.note{font-size:12px;color:var(--muted);padding:0 6px}
+.tabs{display:flex;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{display:flex;align-items:center;gap:10px;padding:0 18px;height:50px;min-width:140px;color:var(--muted);font-weight:500;border-bottom:3px solid transparent}
+.tab:hover{background:var(--surface-2)}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.banner{display:flex;align-items:flex-start;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--accent-soft);font-size:13px}
+.banner.err{background:color-mix(in srgb,var(--danger) 12%,var(--surface))}
+.banner .grow{flex:1;min-width:0}
+.banner button{font-weight:600;color:var(--accent);padding:2px 6px;border-radius:6px}
+.scroll{flex:1;overflow:auto;min-height:0}
+/* rows */
+.row{display:grid;grid-template-columns:32px 190px minmax(0,1fr) auto;align-items:center;gap:6px;padding:0 14px 0 6px;height:42px;border-bottom:1px solid var(--line);cursor:pointer;background:var(--read-bg);position:relative}
+.row.unread{background:var(--surface);font-weight:700}
+.row:hover{box-shadow:inset 1px 0 0 var(--line),inset -1px 0 0 var(--line),0 1px 3px rgba(0,0,0,.14);z-index:1}
+.row.sel{box-shadow:inset 3px 0 0 var(--accent)}
+.star{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--faint)}
+.star:hover{background:var(--surface-2)}
+.star.on{color:var(--star)}
+.from{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subj{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;overflow:hidden}
+.subj .t{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
+.subj .snip{color:var(--muted);font-weight:400;overflow:hidden;text-overflow:ellipsis;flex:1 1 0;min-width:0}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:1px 7px;border-radius:5px;background:var(--surface-2);color:var(--muted);white-space:nowrap;flex:none}
+.chip.warn{background:color-mix(in srgb,var(--danger) 16%,var(--surface));color:var(--danger)}
+.meta{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.row.unread .meta time{color:var(--fg)}
+.meta .n{display:inline-flex;align-items:center;gap:3px;font-weight:500}
+.empty{padding:48px 24px;text-align:center;color:var(--muted)}
+/* reading view */
+.reader{padding:8px 24px 40px 18px;max-width:980px}
+.rhead{display:flex;align-items:flex-start;gap:8px;padding:12px 0 6px 52px;flex-wrap:wrap}
+.rhead h1{font-size:22px;font-weight:500;line-height:1.3;margin:0;text-wrap:balance;flex:1 1 320px;min-width:0;overflow-wrap:anywhere}
+.msg{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;padding:14px 0}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:600;color:#fff;font-size:16px;text-transform:uppercase}
+.av.sm{width:30px;height:30px;font-size:13px}
+.sender{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sender b{font-weight:700}
+.sender .to{color:var(--muted);font-size:12px}
+.sender .when{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;max-width:72ch;font-size:14.5px;line-height:1.6}
+.attach{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-top:14px;max-width:460px;text-decoration:none;color:var(--fg)}
+.attach:hover{background:var(--surface-2)}
+.attach .ai{width:40px;height:40px;border-radius:8px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
+.attach .an{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attach .ad{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attach>div{min-width:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border-radius:18px;border:1px solid var(--line);font-weight:500;color:var(--fg);text-decoration:none;background:var(--surface)}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.convo{margin-top:22px;border-top:1px solid var(--line)}
+.convo h2{font-size:13px;font-weight:600;color:var(--muted);margin:16px 0 4px;text-transform:uppercase;letter-spacing:.06em}
+.cm{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;padding:10px 0}
+.cm .text{margin-top:4px;font-size:14px}
+.kids{border-left:2px solid var(--line);margin-left:14px;padding-left:12px}
+.more{font-size:12px;color:var(--muted);padding:4px 0 8px}
+.skel{height:12px;border-radius:6px;background:var(--surface-2);margin:10px 0}
+.hint{font-size:12px;color:var(--faint);padding:10px 16px;border-top:1px solid var(--line)}
+kbd{font-family:inherit;font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px}
+.scrim{display:none}
+@media (max-width:900px){.row{grid-template-columns:32px 130px minmax(0,1fr) auto}.brand{min-width:0}}
+@media (max-width:760px){
+  .body{grid-template-columns:minmax(0,1fr)}
+  .rail{position:fixed;inset:0 auto 0 0;width:280px;max-width:85vw;background:var(--surface);z-index:30;padding:calc(16px + env(safe-area-inset-top,0px)) 8px 16px max(8px,env(safe-area-inset-left,0px));transform:translateX(-105%);transition:transform .2s;box-shadow:0 0 24px rgba(0,0,0,.25)}
+  .app.drawer .rail{transform:none}
+  .app.drawer .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20}
+  .brand span{display:none}
+  .livechip .lbl{display:none}
+  .row{grid-template-columns:32px minmax(0,1fr) auto;grid-template-rows:auto auto;height:auto;padding:8px 12px 8px 4px;row-gap:2px}
+  .row .star{grid-row:1/3}
+  .row .from{grid-column:2}
+  .row .meta{grid-column:3;grid-row:1}
+  .row .subj{grid-column:2/4;grid-row:2}
+  .tab{min-width:0;padding:0 14px}
+  .reader{padding:8px 4px 32px}
+  .rhead{padding-left:0}
+  .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){.rail{transition:none}}
+</style>
+
+<div class="app" id="app">
+  <header class="top">
+    <button class="iconbtn" id="menuBtn" aria-label="Show folders">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="26" height="19" rx="4" fill="currentColor" opacity=".18"/><path d="M5 11l11 7 11-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="7" width="26" height="19" rx="4" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+      <span>Quietbox</span>
+    </div>
+    <form class="search" id="searchForm" role="search">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--muted)"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search mail" autocomplete="off" aria-label="Search Reddit">
+      <button type="button" class="iconbtn" id="clearSearch" aria-label="Clear search" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </form>
+    <div class="livechip" id="liveChip"><span class="dot"></span><span class="lbl" id="liveLbl">Starting</span></div>
+  </header>
+
+  <div class="body">
+    <nav class="rail" id="rail" aria-label="Folders">
+      <button class="newbtn" id="addBtn">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Add folder
+      </button>
+      <form class="addform" id="addForm" hidden>
+        <input id="addInput" placeholder="Subreddit name" autocomplete="off" aria-label="Subreddit name">
+        <button type="submit">Add</button>
+      </form>
+      <div class="addmsg" id="addMsg" hidden></div>
+      <div id="folders"></div>
+      <div class="railhead">Saved</div>
+      <div id="savedFolders"></div>
+      <div class="railfoot">
+        <label><input type="checkbox" id="nsfwToggle"> Show posts marked NSFW</label>
+        <span>Folders are subreddits. Messages are posts.</span>
+      </div>
+    </nav>
+    <div class="scrim" id="scrim"></div>
+
+    <main class="panel" id="panel">
+      <div class="toolbar" id="toolbar"></div>
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <div id="bannerSlot"></div>
+      <div class="scroll" id="scroll"></div>
+      <div class="hint" id="hint"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>u</kbd> back · <kbd>s</kbd> star · <kbd>/</kbd> search · <kbd>r</kbd> refresh</div>
+    </main>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+var HOST = "host:claude_browser";
+var BASE = "https://www.reddit.com";
+var DEFAULT_FOLDERS = ["popular","AskReddit","technology","todayilearned","worldnews","science"];
+var SORTS = [["hot","Hot"],["new","New"],["top","Top today"],["rising","Rising"]];
+var PAGE = 25;
+
+var store = {
+  get: function(k,d){ try{ var v = localStorage.getItem("qb:"+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set: function(k,v){ try{ localStorage.setItem("qb:"+k, JSON.stringify(v)); }catch(e){} }
+};
+
+var S = {
+  folders: sanitizeFolders(store.get("folders", DEFAULT_FOLDERS)),
+  folder: store.get("folder", "popular"),
+  sort: store.get("sort", "hot"),
+  query: null,
+  pageAfters: [null], pageIdx: 0, after: null,
+  posts: [], hidden: 0, source: "none", savedAt: null,
+  showNsfw: !!store.get("nsfw", false),
+  read: new Set(store.get("read", [])),
+  starred: store.get("starred", {}) || {},
+  mode: "starting", // starting | nohost | ready | live | busy
+  banner: null,
+  open: null, sel: 0,
+  comments: null
+};
+if (typeof S.folder !== "string") S.folder = "popular";
+
+var mcp = null, perms = null, tabId = null, tabKnown = false, queue = Promise.resolve(), loadToken = 0;
+
+function sanitizeFolders(a){
+  if (!Array.isArray(a)) return DEFAULT_FOLDERS.slice();
+  var out = [];
+  a.forEach(function(x){ if (typeof x==="string" && /^[A-Za-z0-9_]{2,21}$/.test(x) && out.every(function(y){return y.toLowerCase()!==x.toLowerCase();})) out.push(x); });
+  return out.length ? out : DEFAULT_FOLDERS.slice();
+}
+
+/* ---------- tiny DOM helpers ---------- */
+function h(tag, attrs){
+  var el = document.createElement(tag);
+  if (attrs) for (var k in attrs){
+    var v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.slice(0,2) === "on") el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (var i=2;i<arguments.length;i++) add(el, arguments[i]);
+  return el;
+}
+function add(el, kid){
+  if (kid == null || kid === false) return;
+  if (Array.isArray(kid)) { kid.forEach(function(k){ add(el,k); }); return; }
+  el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+}
+var ICONS = {
+  inbox:'<path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v6H4v-6z"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  star:'<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+  back:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  left:'<path d="M15 6l-6 6 6 6"/>', right:'<path d="M9 6l6 6-6 6"/>',
+  up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
+  chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  clip:'<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-8 8"/>',
+  out:'<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>'
+};
+function icon(name, size, fill){
+  var s = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  s.setAttribute("width", size||18); s.setAttribute("height", size||18); s.setAttribute("viewBox","0 0 24 24");
+  s.setAttribute("fill", fill ? "currentColor" : "none"); s.setAttribute("stroke","currentColor");
+  s.setAttribute("stroke-width","2"); s.setAttribute("stroke-linecap","round"); s.setAttribute("stroke-linejoin","round");
+  s.setAttribute("aria-hidden","true");
+  s.innerHTML = ICONS[name];
+  return s;
+}
+function linkify(text){
+  var frag = document.createDocumentFragment();
+  var re = /https:\/\/[^\s<>()\[\]"]+[^\s<>()\[\]".,;:!?'*]/g, last = 0, m;
+  while ((m = re.exec(text))){
+    if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)));
+    frag.append(h("a",{href:m[0],target:"_blank",rel:"noopener noreferrer",text:m[0]}));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) frag.append(document.createTextNode(text.slice(last)));
+  return frag;
+}
+function cleanMd(s){
+  return String(s||"")
+    .replace(/\[([^\]\n]{1,300})\]\((https:\/\/[^)\s]+)\)/g, "$1 ($2)")
+    .replace(/&#x200B;/g,"").replace(/\n{3,}/g,"\n\n").trim();
+}
+function safeHttps(u){ return typeof u === "string" && /^https:\/\//i.test(u) ? u : null; }
+function permalinkUrl(p){ return typeof p.permalink === "string" && p.permalink.charAt(0)==="/" ? BASE + p.permalink : null; }
+function fmtNum(n){ n = +n||0; if (Math.abs(n) >= 1e6) return (n/1e6).toFixed(1).replace(/\.0$/,"")+"m"; if (Math.abs(n) >= 1e4) return Math.round(n/1e3)+"k"; if (Math.abs(n) >= 1e3) return (n/1e3).toFixed(1).replace(/\.0$/,"")+"k"; return String(n); }
+function fmtTime(sec){
+  var d = new Date(sec*1000), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString([], {month:"short", day:"numeric"});
+  return d.toLocaleDateString([], {year:"2-digit", month:"numeric", day:"numeric"});
+}
+function fmtFull(sec){
+  var d = new Date(sec*1000), ago = Math.max(0, Date.now()/1000 - sec), rel;
+  if (ago < 3600) rel = Math.max(1, Math.round(ago/60)) + " min ago";
+  else if (ago < 86400) rel = Math.round(ago/3600) + " hr ago";
+  else rel = Math.round(ago/86400) + " days ago";
+  return d.toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"}) + " (" + rel + ")";
+}
+var AV_COLORS = ["#2f5bd3","#1d855a","#a8620b","#7b45c2","#b23a6a","#26808f","#5c6b2a","#8a4b2f"];
+function avatar(name, small){
+  var n = String(name||"?"), hsh = 0;
+  for (var i=0;i<n.length;i++) hsh = (hsh*31 + n.charCodeAt(i))|0;
+  var a = h("div",{class:"av"+(small?" sm":""),"aria-hidden":"true"}, n.replace(/^u\//,"").charAt(0) || "?");
+  a.style.background = AV_COLORS[Math.abs(hsh) % AV_COLORS.length];
+  return a;
+}
+function kindOf(p){
+  if (p.is_self) return "text";
+  if (p.is_gallery) return "gallery";
+  if (p.post_hint === "image" || /\.(jpe?g|png|gif|webp)(\?|$)/i.test(p.url||"")) return "image";
+  if (p.is_video || p.post_hint === "hosted:video" || p.post_hint === "rich:video") return "video";
+  return "link";
+}
+
+/* ---------- Reddit data via the Claude app's browser ---------- */
+function textOf(r){
+  if (!r) return "";
+  if (typeof r.payload === "string") return r.payload;
+  return (r.content||[]).filter(function(b){ return b && b.type==="text"; }).map(function(b){ return b.text; }).join("\n");
+}
+function findTabId(r){
+  var p = r && r.payload;
+  if (p && typeof p === "object"){
+    var v = p.tabId != null ? p.tabId : (p.tab_id != null ? p.tab_id : (p.tab && p.tab.id));
+    if (v != null && /^\d+$/.test(String(v))) return Number(v);
+  }
+  var t = textOf(r), m = t.match(/tab[_\s-]?id["'\s:=]*(\d+)/i) || t.match(/\btab\s*#?(\d+)/i);
+  return m ? Number(m[1]) : null;
+}
+function call(tool, input){ return mcp.callTool(HOST, tool, input, {cache:false}); }
+function pause(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+async function fetchPage(url, retried){
+  if (!tabKnown){
+    var r = await call("preview_start", {url:url});
+    tabId = findTabId(r); tabKnown = true;
+    try { sessionStorage.setItem("qb:tab", JSON.stringify(tabId)); } catch(e){}
+  } else {
+    try {
+      await call("navigate", tabId == null ? {url:url} : {url:url, tabId:tabId});
+    } catch(e){
+      if (!retried && e && e.code === "tool_error"){ tabKnown = false; tabId = null; return fetchPage(url, true); }
+      throw e;
+    }
+  }
+  var args = tabId == null ? {} : {tabId:tabId};
+  var res = await call("get_page_text", args);
+  if (!/[\[{]/.test(textOf(res)) && !(res && res.payload && typeof res.payload === "object")){
+    await pause(900);
+    res = await call("get_page_text", args);
+  }
+  return res;
+}
+function getJson(url){
+  var job = queue.then(function(){ return fetchPage(url); });
+  queue = job.catch(function(){});
+  return job;
+}
+
+function matchEnd(s, i){
+  var depth = 0, inStr = false;
+  for (var j=i;j<s.length;j++){
+    var c = s.charCodeAt(j);
+    if (inStr){ if (c===92){ j++; continue; } if (c===34) inStr = false; continue; }
+    if (c===34){ inStr = true; continue; }
+    if (c===123||c===91) depth++;
+    else if (c===125||c===93){ depth--; if (depth===0) return j; }
+  }
+  return -1;
+}
+function scanArray(s, i){
+  var items = []; i++;
+  while (i < s.length){
+    var c = s.charAt(i);
+    if (c === "]") return {items:items, complete:true};
+    if (c === "{" || c === "["){ var e = matchEnd(s, i); if (e < 0) return {items:items, complete:false, rest:i}; items.push(s.slice(i, e+1)); i = e+1; continue; }
+    i++;
+  }
+  return {items:items, complete:false};
+}
+function tryParse(s){ try { return JSON.parse(s); } catch(e){ return null; } }
+function childrenFrom(s){
+  var k = s.indexOf('"children"'); if (k < 0) return [];
+  var b = s.indexOf("[", k); if (b < 0) return [];
+  return scanArray(s, b).items.map(tryParse).filter(Boolean);
+}
+function bodyOf(r){
+  var p = r && r.payload;
+  if (p && typeof p === "object") return {obj:p, raw:""};
+  var t = textOf(r), i = t.search(/[\[{]/);
+  if (i < 0) { var err = new Error("not json"); err.code = "notjson"; err.detail = t.replace(/\s+/g," ").slice(0,160); throw err; }
+  var raw = t.slice(i), lastClose = Math.max(raw.lastIndexOf("}"), raw.lastIndexOf("]"));
+  return {obj: tryParse(raw) || (lastClose > 0 ? tryParse(raw.slice(0, lastClose+1)) : null), raw:raw};
+}
+function redditError(o){
+  if (o && !Array.isArray(o) && o.error){ var e = new Error(o.message || o.reason || ("Reddit error " + o.error)); e.code = "reddit"; e.status = o.error; e.reason = o.reason; throw e; }
+}
+function parseListing(r){
+  var b = bodyOf(r);
+  if (b.obj){
+    redditError(b.obj);
+    var d = b.obj.data || {};
+    return {posts:(d.children||[]).filter(function(c){return c.kind==="t3";}).map(function(c){return c.data;}), after:d.after||null, partial:false};
+  }
+  var am = b.raw.match(/"after"\s*:\s*(null|"([^"]*)")/);
+  var kids = childrenFrom(b.raw).filter(function(c){ return c.kind==="t3"; });
+  if (!kids.length){ var err = new Error("unreadable"); err.code = "notjson"; err.detail = b.raw.slice(0,160); throw err; }
+  return {posts:kids.map(function(c){return c.data;}), after: am && am[2] ? am[2] : null, partial:true};
+}
+function parseComments(r){
+  var b = bodyOf(r);
+  if (b.obj && Array.isArray(b.obj)){
+    var lst = b.obj[1] && b.obj[1].data ? b.obj[1].data.children || [] : [];
+    var post = b.obj[0] && b.obj[0].data && b.obj[0].data.children && b.obj[0].data.children[0];
+    return {comments:lst, post: post ? post.data : null, partial:false};
+  }
+  if (b.obj) redditError(b.obj);
+  var top = scanArray(b.raw, b.raw.indexOf("["));
+  var postL = top.items[0] ? tryParse(top.items[0]) : null;
+  var commentsL = top.items[1] ? tryParse(top.items[1]) : null;
+  var list = commentsL ? (commentsL.data.children||[]) : (top.rest != null ? childrenFrom(b.raw.slice(top.rest)) : []);
+  var pp = postL && postL.data && postL.data.children && postL.data.children[0];
+  return {comments:list, post: pp ? pp.data : null, partial: !commentsL};
+}
+function slim(p){
+  return {id:p.id, name:p.name, title:p.title, author:p.author, subreddit:p.subreddit, selftext:String(p.selftext||"").slice(0,6000),
+    url:p.url, permalink:p.permalink, domain:p.domain, score:p.score, num_comments:p.num_comments, created_utc:p.created_utc,
+    over_18:!!p.over_18, spoiler:!!p.spoiler, is_self:!!p.is_self, is_gallery:!!p.is_gallery, is_video:!!p.is_video,
+    post_hint:p.post_hint, link_flair_text:p.link_flair_text, stickied:!!p.stickied, locked:!!p.locked};
+}
+
+/* ---------- state helpers ---------- */
+function listKey(){ return S.query ? "search:" + S.query.toLowerCase() : "r:" + S.folder.toLowerCase() + ":" + S.sort; }
+function listUrl(after){
+  var u;
+  if (S.query) u = BASE + "/search.json?q=" + encodeURIComponent(S.query) + "&sort=relevance&t=all";
+  else u = BASE + "/r/" + encodeURIComponent(S.folder) + "/" + S.sort + ".json?" + (S.sort === "top" ? "t=day" : "");
+  u += (u.slice(-1)==="?" ? "" : "&") + "limit=" + PAGE + "&raw_json=1";
+  if (after) u += "&after=" + encodeURIComponent(after) + "&count=" + (S.pageIdx*PAGE);
+  return u;
+}
+function canLive(){ return !!mcp && (S.mode === "ready" || S.mode === "live" || S.mode === "busy"); }
+function setMode(m){
+  S.mode = m;
+  var chip = document.getElementById("liveChip"), lbl = document.getElementById("liveLbl");
+  chip.className = "livechip" + (m === "live" ? " live" : m === "busy" ? " busy" : "");
+  lbl.textContent = m === "live" ? "Live from Reddit" : m === "busy" ? "Loading" : m === "ready" ? "Not connected" : m === "nohost" ? "Offline view" : "Starting";
+}
+function visiblePosts(list){
+  var out = [], hid = 0;
+  list.forEach(function(p){ if (p.over_18 && !S.showNsfw) hid++; else out.push(p); });
+  return {posts:out, hidden:hid};
+}
+function saveRead(){ var a = Array.from(S.read); if (a.length > 3000) a = a.slice(-3000); store.set("read", a); }
+
+/* ---------- loading ---------- */
+async function loadList(opts){
+  opts = opts || {};
+  S.open = null; S.comments = null;
+  if (S.folder === "*starred" && !S.query){
+    S.posts = Object.keys(S.starred).map(function(k){ return S.starred[k]; }).sort(function(a,b){ return b.created_utc - a.created_utc; });
+    S.source = "starred"; S.after = null; S.banner = null; S.sel = 0; render(); return;
+  }
+  var key = listKey(), token = ++loadToken;
+  if (!canLive()){ showSaved(key); return; }
+  setMode("busy"); renderToolbar();
+  try {
+    var r = await getJson(listUrl(S.pageAfters[S.pageIdx]));
+    if (token !== loadToken) return;
+    var L = parseListing(r);
+    S.posts = L.posts.map(slim); S.after = L.after; S.source = "live"; S.savedAt = Date.now(); S.sel = 0;
+    S.banner = L.partial ? {kind:"info", text:"Reddit sent more than the app's browser could pass along, so this page shows the posts that came through in full."} : null;
+    if (S.pageIdx === 0) store.set("cache:" + key, {at:S.savedAt, posts:S.posts, after:S.after});
+    setMode("live");
+  } catch(e){
+    if (token !== loadToken) return;
+    handleError(e, key);
+  }
+  render();
+}
+function showSaved(key){
+  var c = store.get("cache:" + key, null);
+  if (c && Array.isArray(c.posts) && c.posts.length){
+    S.posts = c.posts; S.after = null; S.source = "saved"; S.savedAt = c.at;
+  } else { S.posts = []; S.source = "none"; }
+  S.sel = 0;
+  render();
+}
+function handleError(e, key){
+  var code = e && e.code;
+  if (code === "server_not_connected" || code === "not_granted" || code === "capability_disabled" || code === "capability_removed"){
+    setMode("nohost"); S.banner = null; showSavedQuiet(key); return;
+  }
+  setMode(mcp ? "ready" : "nohost");
+  var msg, retry = true;
+  if (code === "not_in_manifest" || code === "approval_required") msg = "Quietbox isn't allowed to use the Claude app's browser on this page yet. Choose Connect and allow it when Claude asks.";
+  else if (code === "cancelled") msg = "The request was declined in the Claude app, so nothing loaded.";
+  else if (code === "blocked_by_policy") { msg = "Your organization's settings block the Claude app's browser for this page."; retry = false; }
+  else if (code === "server_unavailable" || code === "upstream_error") msg = "The Claude app's browser didn't answer in time.";
+  else if (code === "reddit") msg = (e.status === 404 ? "That subreddit doesn't exist or was banned." : e.status === 403 ? "That subreddit is private or quarantined." : e.status === 429 ? "Reddit is rate-limiting requests. Wait a minute and refresh." : "Reddit returned an error: " + e.message);
+  else if (code === "notjson") msg = "Reddit sent back a web page instead of posts. It may want you to sign in or confirm your age in the Claude app's browser, or it may be rate-limiting. Check the browser pane, then refresh.";
+  else if (code === "tool_error") msg = "The Claude app's browser couldn't open that page" + (e.message ? ": " + String(e.message).slice(0,160) : ".");
+  else msg = "Something went wrong loading Reddit" + (e && e.message ? ": " + String(e.message).slice(0,160) : ".");
+  S.banner = {kind:"err", text:msg, retry:retry};
+  var c = store.get("cache:" + key, null);
+  if (c && c.posts && c.posts.length && !S.posts.length){ S.posts = c.posts; S.source = "saved"; S.savedAt = c.at; }
+}
+function showSavedQuiet(key){
+  var c = store.get("cache:" + key, null);
+  if (c && c.posts && c.posts.length){ S.posts = c.posts; S.source = "saved"; S.savedAt = c.at; } else { S.posts = []; S.source = "none"; }
+}
+async function loadComments(p){
+  var url = permalinkUrl(p);
+  if (!url || !canLive()) { S.comments = {state:"offline"}; renderReader(); return; }
+  S.comments = {state:"loading", forId:p.id}; renderReader();
+  try {
+    var r = await getJson(url.replace(/\/?$/,"/") + ".json?limit=80&depth=5&sort=top&raw_json=1");
+    if (!S.open || S.open.id !== p.id) return;
+    var C = parseComments(r);
+    if (C.post){ var fresh = slim(C.post); S.open.selftext = fresh.selftext || S.open.selftext; S.open.score = fresh.score; S.open.num_comments = fresh.num_comments; }
+    S.comments = {state:"done", list:C.comments, partial:C.partial, forId:p.id};
+    setMode("live");
+  } catch(e){
+    if (!S.open || S.open.id !== p.id) return;
+    S.comments = {state:"error", text: e && e.code === "reddit" && e.status === 429 ? "Reddit is rate-limiting requests. Try again in a minute." : "Comments didn't load" + (e && e.code ? " (" + e.code + ")" : "") + "."};
+    if (e && (e.code === "server_not_connected" || e.code === "not_granted")) setMode("nohost"); else if (S.mode === "busy") setMode("live");
+  }
+  renderReader();
+}
+async function connect(){
+  if (!mcp) return;
+  setMode("ready");
+  S.pageAfters = [null]; S.pageIdx = 0;
+  await loadList();
+}
+
+/* ---------- rendering ---------- */
+function render(){ renderFolders(); renderToolbar(); renderTabs(); renderBanner(); if (S.open) renderReader(); else renderList(); }
+
+function folderBtn(label, iconName, active, onclick, count, removable){
+  var b = h("button",{class:"folder"+(active?" on":""), onclick:onclick, "aria-current": active ? "true" : null},
+    icon(iconName, 18), h("span",{class:"name", text:label}), count ? h("span",{class:"count", text:String(count)}) : null);
+  if (removable){
+    var x = h("span",{class:"x", role:"button", tabindex:"0", "aria-label":"Remove " + label, title:"Remove folder", onclick:removable, onkeydown:function(ev){ if (ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); removable(ev); } }}, icon("x", 14));
+    b.append(x);
+  }
+  return b;
+}
+function renderFolders(){
+  var box = document.getElementById("folders"); box.textContent = "";
+  var unread = S.posts.filter(function(p){ return !S.read.has(p.id); }).length;
+  S.folders.forEach(function(f, i){
+    var active = !S.query && S.folder.toLowerCase() === f.toLowerCase();
+    box.append(folderBtn("r/" + f, i===0 ? "inbox" : "folder", active, function(){ goFolder(f); }, active && unread ? unread : 0,
+      S.folders.length > 1 ? function(ev){ ev.stopPropagation(); removeFolder(f); } : null));
+  });
+  var sv = document.getElementById("savedFolders"); sv.textContent = "";
+  var n = Object.keys(S.starred).length;
+  sv.append(folderBtn("Starred", "star", !S.query && S.folder === "*starred", function(){ goFolder("*starred"); }, n || 0));
+}
+function renderToolbar(){
+  var tb = document.getElementById("toolbar"); tb.textContent = "";
+  if (S.open){
+    tb.append(h("button",{class:"iconbtn","aria-label":"Back to list",title:"Back (u)",onclick:closeReader}, icon("back",20)));
+    var link = permalinkUrl(S.open);
+    if (link) tb.append(h("a",{class:"iconbtn",href:link,target:"_blank",rel:"noopener noreferrer","aria-label":"Open on Reddit",title:"Open on Reddit"}, icon("out",18)));
+    tb.append(h("span",{class:"spacer"}));
+    var idx = S.posts.findIndex(function(p){ return p.id === S.open.id; });
+    if (idx >= 0){
+      tb.append(h("span",{class:"range", text:(idx+1) + " of " + S.posts.length}));
+      tb.append(h("button",{class:"iconbtn","aria-label":"Newer",disabled: idx<=0 ? true : null,onclick:function(){ openPost(S.posts[idx-1]); }}, icon("left",18)));
+      tb.append(h("button",{class:"iconbtn","aria-label":"Older",disabled: idx>=S.posts.length-1 ? true : null,onclick:function(){ openPost(S.posts[idx+1]); }}, icon("right",18)));
+    }
+    return;
+  }
+  tb.append(h("button",{class:"iconbtn","aria-label":"Refresh",title:"Refresh (r)",onclick:refresh}, icon("refresh",18)));
+  var vis = visiblePosts(S.posts);
+  if (vis.hidden) tb.append(h("span",{class:"note", text: vis.hidden + " NSFW hidden"}));
+  if (S.source === "saved") tb.append(h("span",{class:"note", text:"Saved copy from " + new Date(S.savedAt).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}));
+  tb.append(h("span",{class:"spacer"}));
+  if (S.source === "live" && S.posts.length){
+    var start = S.pageIdx*PAGE + 1;
+    tb.append(h("span",{class:"range", text: start + "–" + (start + S.posts.length - 1) + " of many"}));
+    tb.append(h("button",{class:"iconbtn","aria-label":"Newer page",disabled: S.pageIdx===0 ? true : null,onclick:prevPage}, icon("left",18)));
+    tb.append(h("button",{class:"iconbtn","aria-label":"Older page",disabled: S.after ? null : true,onclick:nextPage}, icon("right",18)));
+  }
+}
+function renderTabs(){
+  var t = document.getElementById("tabs"); t.textContent = "";
+  if (S.open || S.query || S.folder === "*starred"){ t.hidden = true; return; }
+  t.hidden = false;
+  SORTS.forEach(function(s){
+    t.append(h("button",{class:"tab"+(S.sort===s[0]?" on":""), role:"tab","aria-selected": S.sort===s[0] ? "true":"false", onclick:function(){ setSort(s[0]); }},
+      icon(s[0]==="hot" ? "inbox" : s[0]==="new" ? "chat" : s[0]==="top" ? "star" : "up", 18), s[1]));
+  });
+}
+function renderBanner(){
+  var slot = document.getElementById("bannerSlot"); slot.textContent = "";
+  if (S.open) return;
+  var b = null;
+  if (S.banner){
+    b = h("div",{class:"banner"+(S.banner.kind==="err"?" err":"")}, h("div",{class:"grow", text:S.banner.text}));
+    if (S.banner.retry && mcp) b.append(h("button",{onclick:connect, text: S.mode==="ready" ? "Connect" : "Try again"}));
+  } else if (S.mode === "nohost" && S.source === "saved"){
+    b = h("div",{class:"banner"}, h("div",{class:"grow", text:"This is the last copy loaded on this device. New posts and comments load when you open this page in the Claude desktop app."}));
+  } else if (S.mode === "ready" && S.source === "saved"){
+    b = h("div",{class:"banner"}, h("div",{class:"grow", text:"Showing the last copy loaded on this device."}), h("button",{onclick:connect, text:"Load live"}));
+  }
+  if (b) slot.append(b);
+}
+function welcomeRow(){
+  var r = h("div",{class:"row unread sel", tabindex:"0", role:"button", onclick:openWelcome, onkeydown:function(ev){ if (ev.key==="Enter") openWelcome(); }},
+    h("span",{class:"star"}, icon("star",18)),
+    h("div",{class:"from", text:"Quietbox"}),
+    h("div",{class:"subj"}, h("span",{class:"t", text: S.mode === "ready" ? "Connect to read Reddit here" : S.mode === "nohost" ? "Open me in the Claude desktop app" : "Getting ready"}),
+      h("span",{class:"snip", text:" — Subreddits are your folders, posts arrive as messages, and comments read like the reply thread."})),
+    h("div",{class:"meta"}, h("time",{text:"now"})));
+  return r;
+}
+function renderList(){
+  var sc = document.getElementById("scroll"); sc.textContent = "";
+  document.getElementById("hint").hidden = false;
+  var vis = visiblePosts(S.posts);
+  if (!vis.posts.length){
+    if (S.source === "starred") { sc.append(h("div",{class:"empty", text:"No starred posts yet. Star a message to keep it here."})); return; }
+    if (S.source === "live") { sc.append(h("div",{class:"empty", text: S.posts.length ? "Every post on this page is marked NSFW. Turn on “Show posts marked NSFW” in the folder list to see them." : "Nothing here."})); return; }
+    if (S.mode === "busy") { for (var i=0;i<8;i++) sc.append(h("div",{class:"row"}, h("span"), h("div",{class:"skel",style:"width:70%"}), h("div",{class:"skel",style:"width:"+(40+i*6%40)+"%"}), h("span"))); return; }
+    sc.append(welcomeRow());
+    return;
+  }
+  var showSub = S.query || S.folder === "*starred" || /^(popular|all)$/i.test(S.folder);
+  vis.posts.forEach(function(p, i){
+    var unread = !S.read.has(p.id), k = kindOf(p), starOn = !!S.starred[p.id];
+    var snip = p.is_self ? cleanMd(p.selftext).replace(/\s+/g," ").slice(0,160) : (k==="image" ? "Image" : k==="gallery" ? "Gallery" : k==="video" ? "Video" : "Link") + " · " + (p.domain || "");
+    var row = h("div",{class:"row"+(unread?" unread":"")+(i===S.sel?" sel":""), tabindex:"0", role:"button", "data-i":i,
+        onclick:function(){ S.sel = i; openPost(p); },
+        onkeydown:function(ev){ if (ev.key==="Enter"){ S.sel = i; openPost(p); } }},
+      h("button",{class:"star"+(starOn?" on":""), "aria-label": starOn ? "Unstar" : "Star", "aria-pressed": starOn ? "true":"false",
+        onclick:function(ev){ ev.stopPropagation(); toggleStar(p); }}, icon("star",18,starOn)),
+      h("div",{class:"from", text:"u/" + (p.author || "[deleted]")}),
+      h("div",{class:"subj"},
+        p.stickied ? h("span",{class:"chip", text:"Pinned"}) : null,
+        showSub ? h("span",{class:"chip", text:"r/" + p.subreddit}) : null,
+        p.over_18 ? h("span",{class:"chip warn", text:"NSFW"}) : null,
+        h("span",{class:"t", text:p.title}),
+        snip ? h("span",{class:"snip", text:" — " + snip}) : null),
+      h("div",{class:"meta"},
+        k !== "text" ? h("span",{class:"n", title:k}, icon(k==="image"||k==="gallery" ? "clip" : "link", 15)) : null,
+        h("span",{class:"n", title:p.score + " points"}, icon("up",14), fmtNum(p.score)),
+        h("span",{class:"n", title:p.num_comments + " comments"}, icon("chat",14), fmtNum(p.num_comments)),
+        h("time",{datetime:new Date(p.created_utc*1000).toISOString(), text:fmtTime(p.created_utc)})));
+    sc.append(row);
+  });
+}
+function renderReader(){
+  var sc = document.getElementById("scroll"); sc.textContent = "";
+  document.getElementById("hint").hidden = true;
+  renderToolbar(); renderBanner(); renderTabs();
+  var p = S.open;
+  if (p.__welcome){ sc.append(welcomeView()); return; }
+  var k = kindOf(p), link = permalinkUrl(p), out = safeHttps(p.url);
+  var r = h("article",{class:"reader"});
+  r.append(h("div",{class:"rhead"}, h("h1",{text:p.title}),
+    h("span",{class:"chip", text:"r/" + p.subreddit}),
+    p.link_flair_text ? h("span",{class:"chip", text:String(p.link_flair_text).slice(0,40)}) : null,
+    p.over_18 ? h("span",{class:"chip warn", text:"NSFW"}) : null,
+    p.spoiler ? h("span",{class:"chip warn", text:"Spoiler"}) : null,
+    p.locked ? h("span",{class:"chip", text:"Locked"}) : null));
+  var main = h("div",{});
+  main.append(h("div",{class:"sender"}, h("b",{text:"u/" + (p.author||"[deleted]")}), h("span",{class:"to", text:"to r/" + p.subreddit}),
+    h("span",{class:"when", text: fmtFull(p.created_utc) + " · " + fmtNum(p.score) + " points"})));
+  var body = cleanMd(p.selftext);
+  if (body) main.append(h("div",{class:"text"}, linkify(body)));
+  else if (k === "text") main.append(h("div",{class:"text", style:"color:var(--muted)", text:"(No message body)"}));
+  if (k !== "text"){
+    var target = (k === "gallery" || k === "video") ? link : out;
+    if (target){
+      main.append(h("a",{class:"attach", href:target, target:"_blank", rel:"noopener noreferrer"},
+        h("span",{class:"ai"}, icon(k==="image"||k==="gallery" ? "image" : "link", 20)),
+        h("div",{}, h("div",{class:"an", text: k==="image" ? "Image attachment" : k==="gallery" ? "Photo gallery" : k==="video" ? "Video" : (p.domain || "Link")}),
+          h("div",{class:"ad", text: k==="link" ? (out || "") : "Opens " + (k==="image" ? (p.domain||"the image") : "on Reddit")}))));
+    }
+  }
+  var acts = h("div",{class:"actions"});
+  if (link){
+    acts.append(h("a",{class:"btn primary", href:link, target:"_blank", rel:"noopener noreferrer"}, icon("chat",16), "Reply on Reddit"));
+  }
+  acts.append(h("button",{class:"btn", onclick:function(){ toggleStar(p); renderReader(); }}, icon("star",16,!!S.starred[p.id]), S.starred[p.id] ? "Starred" : "Star"));
+  main.append(acts);
+  r.append(h("div",{class:"msg"}, avatar(p.author), main));
+  r.append(convoView(p));
+  sc.append(r);
+  sc.scrollTop = 0;
+}
+function convoView(p){
+  var c = S.comments, box = h("section",{class:"convo"});
+  box.append(h("h2",{text: fmtNum(p.num_comments) + " replies"}));
+  if (!c || c.state === "loading"){ for (var i=0;i<4;i++) box.append(h("div",{class:"skel", style:"width:"+(90-i*15)+"%"})); return box; }
+  if (c.state === "offline"){
+    box.append(h("p",{class:"more", text: S.mode === "ready" ? "Connect to load the conversation here." : "The conversation loads when this page is open in the Claude desktop app."}));
+    if (S.mode === "ready") box.append(h("button",{class:"btn", onclick:function(){ loadComments(p); }, text:"Load replies"}));
+    return box;
+  }
+  if (c.state === "error"){ box.append(h("p",{class:"more", text:c.text}), h("button",{class:"btn", onclick:function(){ loadComments(p); }, text:"Try again"})); return box; }
+  var list = c.list || [];
+  if (!list.length) box.append(h("p",{class:"more", text:"No replies yet."}));
+  list.forEach(function(item){ var el = commentView(item, 0, p); if (el) box.append(el); });
+  if (c.partial) box.append(h("p",{class:"more", text:"Some replies were too long to pass through. Open the post on Reddit for the full thread."}));
+  return box;
+}
+function commentView(item, depth, post){
+  if (!item || !item.data) return null;
+  var d = item.data;
+  if (item.kind === "more"){
+    if (!d.count) return null;
+    var l = permalinkUrl(post);
+    return h("div",{class:"more"}, l ? h("a",{href:l, target:"_blank", rel:"noopener noreferrer", text: d.count + " more " + (d.count===1?"reply":"replies") + " on Reddit"}) : (d.count + " more replies"));
+  }
+  if (item.kind !== "t1") return null;
+  var kids = d.replies && d.replies.data ? d.replies.data.children || [] : [];
+  var body = h("div",{},
+    h("div",{class:"sender"}, h("b",{text:"u/" + (d.author||"[deleted]")}), d.is_submitter ? h("span",{class:"chip", text:"OP"}) : null,
+      h("span",{class:"when", text: fmtTime(d.created_utc) + " · " + (d.score_hidden ? "score hidden" : fmtNum(d.score) + " pts")})),
+    h("div",{class:"text"}, linkify(cleanMd(d.body))));
+  var wrap = h("div",{class:"cm"}, avatar(d.author, true), body);
+  if (kids.length){
+    var kb = h("div",{class:"kids"});
+    kids.forEach(function(k){ var el = commentView(k, depth+1, post); if (el) kb.append(el); });
+    body.append(kb);
+  }
+  return wrap;
+}
+function welcomeView(){
+  var r = h("article",{class:"reader"});
+  r.append(h("div",{class:"rhead"}, h("h1",{text:"Read Reddit from your inbox"})));
+  var main = h("div",{});
+  main.append(h("div",{class:"sender"}, h("b",{text:"Quietbox"}), h("span",{class:"to",text:"to you"})));
+  var lines = [
+    "Each folder on the left is a subreddit. Posts arrive as messages, the author is the sender, and the comments read like the reply thread under an email.",
+    "Quietbox loads Reddit through the browser built into the Claude desktop app, because a published page can't reach Reddit on its own. The first time, Claude asks you to allow it. After that it loads by itself whenever you open this page in the desktop app.",
+    "In a web browser or on your phone you'll see the last copy this device loaded, with no new posts or comments.",
+    "Shortcuts: j and k move, o opens, u goes back, s stars, / searches, r refreshes."
+  ];
+  main.append(h("div",{class:"text"}, lines.join("\n\n")));
+  var acts = h("div",{class:"actions"});
+  if (S.mode === "ready") acts.append(h("button",{class:"btn primary", onclick:function(){ S.open = null; connect(); }}, icon("refresh",16), "Connect and load posts"));
+  else if (S.mode === "nohost") acts.append(h("span",{class:"more", text:"Live loading isn't available in this view."}));
+  main.append(acts);
+  r.append(h("div",{class:"msg"}, avatar("Q"), main));
+  return r;
+}
+
+/* ---------- actions ---------- */
+function openPost(p){
+  if (!p) return;
+  S.open = Object.assign({}, p);
+  S.read.add(p.id); saveRead();
+  var vis = visiblePosts(S.posts).posts, idx = vis.findIndex(function(x){ return x.id === p.id; }); if (idx >= 0) S.sel = idx;
+  S.comments = canLive() ? {state:"loading"} : {state:"offline"};
+  renderFolders(); renderReader();
+  if (canLive() && S.mode !== "ready") loadComments(S.open);
+  else if (S.mode === "ready") { S.comments = {state:"offline"}; renderReader(); }
+}
+function openWelcome(){ S.open = {__welcome:true, id:"welcome"}; renderReader(); }
+function closeReader(){ S.open = null; S.comments = null; render(); var row = document.querySelector('.row[data-i="'+S.sel+'"]'); if (row) row.focus(); }
+function toggleStar(p){
+  if (S.starred[p.id]) delete S.starred[p.id]; else S.starred[p.id] = slim(p);
+  store.set("starred", S.starred);
+  if (!S.open) renderList(); renderFolders();
+}
+function goFolder(f){
+  S.folder = f; S.query = null; document.getElementById("q").value = ""; document.getElementById("clearSearch").hidden = true;
+  if (f !== "*starred") store.set("folder", f);
+  S.pageAfters = [null]; S.pageIdx = 0; S.banner = null; S.posts = [];
+  document.getElementById("app").classList.remove("drawer");
+  loadList();
+}
+function setSort(s){ S.sort = s; store.set("sort", s); S.pageAfters = [null]; S.pageIdx = 0; S.posts = []; loadList(); }
+function nextPage(){ if (!S.after) return; S.pageAfters[S.pageIdx+1] = S.after; S.pageIdx++; S.posts = []; loadList(); }
+function prevPage(){ if (S.pageIdx === 0) return; S.pageIdx--; S.posts = []; loadList(); }
+function refresh(){ S.banner = null; if (S.mode === "ready" && mcp) { connect(); return; } loadList(); }
+function removeFolder(f){
+  S.folders = S.folders.filter(function(x){ return x !== f; }); store.set("folders", S.folders);
+  if (S.folder.toLowerCase() === f.toLowerCase()) goFolder(S.folders[0]); else renderFolders();
+}
+
+/* ---------- wiring ---------- */
+document.getElementById("menuBtn").addEventListener("click", function(){ document.getElementById("app").classList.toggle("drawer"); });
+document.getElementById("scrim").addEventListener("click", function(){ document.getElementById("app").classList.remove("drawer"); });
+document.getElementById("addBtn").addEventListener("click", function(){
+  var f = document.getElementById("addForm"); f.hidden = !f.hidden; document.getElementById("addMsg").hidden = true;
+  if (!f.hidden) document.getElementById("addInput").focus();
+});
+document.getElementById("addForm").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  var inp = document.getElementById("addInput"), msg = document.getElementById("addMsg");
+  var v = inp.value.trim().replace(/^\/?r\//i,"").replace(/\/$/,"");
+  if (!/^[A-Za-z0-9_]{2,21}$/.test(v)){ msg.textContent = "Use a subreddit name like AskHistorians (letters, numbers, underscores)."; msg.hidden = false; return; }
+  if (!S.folders.some(function(x){ return x.toLowerCase() === v.toLowerCase(); })) { S.folders.push(v); store.set("folders", S.folders); }
+  inp.value = ""; document.getElementById("addForm").hidden = true; msg.hidden = true;
+  goFolder(S.folders.find(function(x){ return x.toLowerCase() === v.toLowerCase(); }));
+});
+document.getElementById("searchForm").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  var v = document.getElementById("q").value.trim();
+  if (!v) return;
+  S.query = v.slice(0,200); S.pageAfters = [null]; S.pageIdx = 0; S.posts = []; S.banner = null;
+  document.getElementById("clearSearch").hidden = false;
+  loadList();
+});
+document.getElementById("clearSearch").addEventListener("click", function(){ goFolder(S.folder === "*starred" ? S.folders[0] : S.folder); });
+var nsfw = document.getElementById("nsfwToggle");
+nsfw.checked = S.showNsfw;
+nsfw.addEventListener("change", function(){ S.showNsfw = nsfw.checked; store.set("nsfw", S.showNsfw); S.sel = 0; if (!S.open) { renderToolbar(); renderList(); } });
+document.addEventListener("keydown", function(ev){
+  var t = ev.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) { if (ev.key === "Escape") t.blur(); return; }
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  var vis = visiblePosts(S.posts).posts;
+  if (ev.key === "/"){ ev.preventDefault(); document.getElementById("q").focus(); return; }
+  if (S.open){
+    var idx = vis.findIndex(function(p){ return p.id === S.open.id; });
+    if (ev.key === "u" || ev.key === "Escape") closeReader();
+    else if (ev.key === "j" && idx >= 0 && idx < vis.length-1) openPost(vis[idx+1]);
+    else if (ev.key === "k" && idx > 0) openPost(vis[idx-1]);
+    else if (ev.key === "s" && !S.open.__welcome) { toggleStar(S.open); renderReader(); }
+    return;
+  }
+  if (ev.key === "j" || ev.key === "k"){
+    if (!vis.length) return;
+    S.sel = Math.max(0, Math.min(vis.length-1, S.sel + (ev.key === "j" ? 1 : -1)));
+    document.querySelectorAll(".row.sel").forEach(function(r){ r.classList.remove("sel"); });
+    var row = document.querySelector('.row[data-i="'+S.sel+'"]'); if (row){ row.classList.add("sel"); row.scrollIntoView({block:"nearest"}); row.focus({preventScroll:true}); }
+  } else if ((ev.key === "o" || ev.key === "Enter") && vis[S.sel]) { if (ev.key === "Enter" && t && t.classList && t.classList.contains("row")) return; openPost(vis[S.sel]); }
+  else if (ev.key === "s" && vis[S.sel]) toggleStar(vis[S.sel]);
+  else if (ev.key === "r") refresh();
+});
+
+/* ---------- boot ---------- */
+async function boot(){
+  setMode("starting");
+  showSavedQuiet(listKey());
+  render();
+  var cl = window.claude;
+  if (!cl || typeof cl.use !== "function"){ setMode("nohost"); render(); return; }
+  try { mcp = await cl.use("mcp"); } catch(e){ mcp = null; }
+  try { perms = await cl.use("permissions"); } catch(e){ perms = null; }
+  if (!mcp){ setMode("nohost"); render(); return; }
+  var listed = null;
+  try { listed = await mcp.listTools(HOST); } catch(e){}
+  var has = listed && listed.servers && listed.servers.some(function(s){ return s.server === HOST; });
+  if (!has){ mcp = null; setMode("nohost"); render(); return; }
+  try { var tv = JSON.parse(sessionStorage.getItem("qb:tab") || "null"); if (typeof tv === "number") { tabId = tv; tabKnown = true; } } catch(e){}
+  var st = "prompt";
+  if (perms) { try { st = await perms.state("mcp:" + HOST); } catch(e){ st = "prompt"; } }
+  setMode("ready");
+  if (st === "granted") { loadList(); return; }
+  if (S.folder === "*starred") { loadList(); return; }
+  render();
+}
+boot();
+})();
+</script>
+
+</body>
+</html>
