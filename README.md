@@ -3,25 +3,24 @@
 A Reddit reader dressed as an email inbox. At a glance it looks like you're working through mail.
 
 - **Folders are subreddits.** Starts with r/popular, r/AskReddit, r/technology, r/todayilearned, r/worldnews and r/science. Add any subreddit with **Add folder**; your list is kept in the browser.
-- **Messages are posts.** The author is the sender, the title is the subject, and the body or link domain is the preview. Score, comment count and a relative time sit on the right. Unread posts are bold.
+- **Messages are posts.** The author is the sender, the title is the subject, and the body or link domain is the preview. Score, comment count and time sit on the right. Unread posts are bold.
 - **The reply thread is the comments.** Opening a post shows its body, any link or image as an attachment card, and the threaded comments underneath.
-- **Tabs** switch between Hot, New, Top today and Rising. **Search** searches all of Reddit. Older and newer pages work like an inbox's page arrows.
+- **Tabs** switch between Hot, New, Top today and Rising. **Search** searches all of Reddit. The page arrows move to older and newer posts.
 - **Star** a post to keep it in the Starred folder.
 - Posts marked NSFW are hidden unless you turn them on at the bottom of the folder list.
 - Keyboard: `j`/`k` move, `o` opens, `u` goes back, `s` stars, `/` searches, `r` refreshes.
 
-## How it gets live data
+## How it reads Reddit
 
-Reddit's public JSON listings (`/r/<sub>/<sort>.json`, `/search.json`, `<permalink>.json`) power everything, read-only and with no Reddit login.
+Quietbox is one static file, `index.html`, with no build step and no server. It reads Reddit's public, read-only JSON (`/r/<sub>/<sort>.json`, `/search.json` and a post's `.json` for comments) straight from your browser. There's no Reddit sign-in, no API key and nothing secret in the code.
 
-The page is published as a claude.ai artifact, and artifacts can't fetch other sites directly. So it uses the artifact `mcp` capability with `host:claude_browser`, the browser built into the Claude desktop app: the page opens one tab there, navigates it to the JSON URL and reads the text back (`preview_start`, `navigate`, `get_page_text`). That means:
+Reddit stopped handing out self-service API keys in November 2025 (new apps now need Reddit's manual approval), so Quietbox doesn't use the OAuth API. The public JSON is limited and unofficial: Reddit allows only a modest number of requests a minute without signing in, and may refuse requests from some networks (VPNs, data centers) or when a browser extension blocks them. The page says so when that happens.
 
-- Live posts and comments load only when the page is open in the **Claude desktop app**, by the artifact's owner. The app asks once for permission the first time.
-- Anywhere else (a normal browser, the phone app, or this file opened on its own) it shows the last copy loaded on that device, or a welcome message if there is none.
-- If a response is too long to come through whole, the page keeps the posts and comments that arrived complete.
+## Running it
 
-## Files
+- **GitHub Pages:** in the repo's Settings → Pages, set the source to **Deploy from a branch**, branch `main`, folder `/ (root)`. The site appears at `https://<your-user>.github.io/Gmailit/`. On a free GitHub plan, Pages needs the repository to be public.
+- **On your own computer:** download `index.html` and open it in a browser.
 
-- `index.html` – the whole app: one self-contained page, no build step, no dependencies beyond the Inter font.
+The same file also runs as a claude.ai artifact. There, artifacts can't fetch other sites, so it loads Reddit through the Claude desktop app's built-in browser (the `mcp` capability with `host:claude_browser`), which an organization's settings can turn off.
 
 Inspired by the idea behind MSOutlookit. No code from it is used.

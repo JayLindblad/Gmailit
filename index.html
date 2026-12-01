@@ -244,6 +244,8 @@ var S = {
 if (typeof S.folder !== "string") S.folder = "popular";
 
 var mcp = null, perms = null, tabId = null, tabKnown = false, queue = Promise.resolve(), loadToken = 0;
+/* direct = the page runs on its own (GitHub Pages or a local file) and asks Reddit's public JSON itself */
+var direct = false;
 
 function sanitizeFolders(a){
   if (!Array.isArray(a)) return DEFAULT_FOLDERS.slice();
@@ -382,8 +384,21 @@ async function fetchPage(url, retried){
   }
   return res;
 }
+async function fetchDirect(url){
+  var res;
+  try { res = await fetch(url, {credentials:"omit"}); }
+  catch(e){ var ne = new Error("network"); ne.code = "network"; throw ne; }
+  if (!res.ok){
+    var re = new Error("Reddit error " + res.status); re.code = "reddit"; re.status = res.status;
+    try { var j = await res.json(); if (j && j.reason) re.reason = j.reason; } catch(e){}
+    throw re;
+  }
+  var text = await res.text(), obj = tryParse(text);
+  if (!obj){ var je = new Error("not json"); je.code = "notjson"; je.detail = text.replace(/\s+/g," ").slice(0,160); throw je; }
+  return {payload: obj};
+}
 function getJson(url){
-  var job = queue.then(function(){ return fetchPage(url); });
+  var job = queue.then(function(){ return direct ? fetchDirect(url) : fetchPage(url); });
   queue = job.catch(function(){});
   return job;
 }
@@ -470,7 +485,7 @@ function listUrl(after){
   if (after) u += "&after=" + encodeURIComponent(after) + "&count=" + (S.pageIdx*PAGE);
   return u;
 }
-function canLive(){ return !!mcp && (S.mode === "ready" || S.mode === "live" || S.mode === "busy"); }
+function canLive(){ return (direct || !!mcp) && (S.mode === "ready" || S.mode === "live" || S.mode === "busy"); }
 function setMode(m){
   S.mode = m;
   var chip = document.getElementById("liveChip"), lbl = document.getElementById("liveLbl");
@@ -522,7 +537,7 @@ function handleError(e, key){
   if (code === "server_not_connected" || code === "not_granted" || code === "capability_disabled" || code === "capability_removed"){
     setMode("nohost"); S.banner = null; showSavedQuiet(key); return;
   }
-  setMode(mcp ? "ready" : "nohost");
+  setMode((mcp || direct) ? "ready" : "nohost");
   var msg, retry = true;
   if (code === "not_in_manifest" || code === "approval_required") msg = "Quietbox isn't allowed to use the Claude app's browser on this page yet. Choose Connect and allow it when Claude asks.";
   else if (code === "cancelled") msg = "The request was declined in the Claude app, so nothing loaded.";
@@ -531,6 +546,7 @@ function handleError(e, key){
   else if (code === "reddit") msg = (e.status === 404 ? "That subreddit doesn't exist or was banned." : e.status === 403 ? "That subreddit is private or quarantined." : e.status === 429 ? "Reddit is rate-limiting requests. Wait a minute and refresh." : "Reddit returned an error: " + e.message);
   else if (code === "notjson") msg = "Reddit sent back a web page instead of posts. It may want you to sign in or confirm your age in the Claude app's browser, or it may be rate-limiting. Check the browser pane, then refresh.";
   else if (code === "tool_error") msg = "The Claude app's browser couldn't open that page" + (e.message ? ": " + String(e.message).slice(0,160) : ".");
+  else if (code === "network") msg = "Your browser couldn't reach Reddit. Reddit may be refusing requests from this network, or a privacy or ad-blocking extension may be stopping them. Check that reddit.com opens in this browser, then try again.";
   else msg = "Something went wrong loading Reddit" + (e && e.message ? ": " + String(e.message).slice(0,160) : ".");
   S.banner = {kind:"err", text:msg, retry:retry};
   var c = store.get("cache:" + key, null);
@@ -559,7 +575,7 @@ async function loadComments(p){
   renderReader();
 }
 async function connect(){
-  if (!mcp) return;
+  if (!mcp && !direct) return;
   setMode("ready");
   S.pageAfters = [null]; S.pageIdx = 0;
   await loadList();
@@ -631,7 +647,7 @@ function renderBanner(){
   var b = null;
   if (S.banner){
     b = h("div",{class:"banner"+(S.banner.kind==="err"?" err":"")}, h("div",{class:"grow", text:S.banner.text}));
-    if (S.banner.retry && mcp) b.append(h("button",{onclick:connect, text: S.mode==="ready" ? "Connect" : "Try again"}));
+    if (S.banner.retry && (mcp || direct)) b.append(h("button",{onclick:connect, text: (S.mode==="ready" && !direct) ? "Connect" : "Try again"}));
   } else if (S.mode === "nohost" && S.source === "saved"){
     b = h("div",{class:"banner"}, h("div",{class:"grow", text:"This is the last copy loaded on this device. New posts and comments load when you open this page in the Claude desktop app."}));
   } else if (S.mode === "ready" && S.source === "saved"){
@@ -766,7 +782,11 @@ function welcomeView(){
   r.append(h("div",{class:"rhead"}, h("h1",{text:"Read Reddit from your inbox"})));
   var main = h("div",{});
   main.append(h("div",{class:"sender"}, h("b",{text:"Quietbox"}), h("span",{class:"to",text:"to you"})));
-  var lines = [
+  var lines = direct ? [
+    "Each folder on the left is a subreddit. Posts arrive as messages, the author is the sender, and the comments read like the reply thread under an email.",
+    "Quietbox reads Reddit's public pages straight from your browser, with no sign-in. If posts don't appear, check that reddit.com opens in this browser and that no extension is blocking it, then choose Connect.",
+    "Shortcuts: j and k move, o opens, u goes back, s stars, / searches, r refreshes."
+  ] : [
     "Each folder on the left is a subreddit. Posts arrive as messages, the author is the sender, and the comments read like the reply thread under an email.",
     "Quietbox loads Reddit through the browser built into the Claude desktop app, because a published page can't reach Reddit on its own. The first time, Claude asks you to allow it. After that it loads by itself whenever you open this page in the desktop app.",
     "In a web browser or on your phone you'll see the last copy this device loaded, with no new posts or comments.",
@@ -789,7 +809,7 @@ function openPost(p){
   var vis = visiblePosts(S.posts).posts, idx = vis.findIndex(function(x){ return x.id === p.id; }); if (idx >= 0) S.sel = idx;
   S.comments = canLive() ? {state:"loading"} : {state:"offline"};
   renderFolders(); renderReader();
-  if (canLive() && S.mode !== "ready") loadComments(S.open);
+  if (canLive() && (direct || S.mode !== "ready")) loadComments(S.open);
   else if (S.mode === "ready") { S.comments = {state:"offline"}; renderReader(); }
 }
 function openWelcome(){ S.open = {__welcome:true, id:"welcome"}; renderReader(); }
@@ -809,7 +829,7 @@ function goFolder(f){
 function setSort(s){ S.sort = s; store.set("sort", s); S.pageAfters = [null]; S.pageIdx = 0; S.posts = []; loadList(); }
 function nextPage(){ if (!S.after) return; S.pageAfters[S.pageIdx+1] = S.after; S.pageIdx++; S.posts = []; loadList(); }
 function prevPage(){ if (S.pageIdx === 0) return; S.pageIdx--; S.posts = []; loadList(); }
-function refresh(){ S.banner = null; if (S.mode === "ready" && mcp) { connect(); return; } loadList(); }
+function refresh(){ S.banner = null; if (S.mode === "ready" && (mcp || direct)) { connect(); return; } loadList(); }
 function removeFolder(f){
   S.folders = S.folders.filter(function(x){ return x !== f; }); store.set("folders", S.folders);
   if (S.folder.toLowerCase() === f.toLowerCase()) goFolder(S.folders[0]); else renderFolders();
@@ -873,7 +893,7 @@ async function boot(){
   showSavedQuiet(listKey());
   render();
   var cl = window.claude;
-  if (!cl || typeof cl.use !== "function"){ setMode("nohost"); render(); return; }
+  if (!cl || typeof cl.use !== "function"){ direct = true; setMode("ready"); loadList(); return; }
   try { mcp = await cl.use("mcp"); } catch(e){ mcp = null; }
   try { perms = await cl.use("permissions"); } catch(e){ perms = null; }
   if (!mcp){ setMode("nohost"); render(); return; }
